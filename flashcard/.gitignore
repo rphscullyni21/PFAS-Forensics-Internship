@@ -1,12 +1,12 @@
---- OS Junk ---
+# --- OS Junk ---
 
 .DS_Store
 Thumbs.db
 ._*
 
---- Python & Environment ---
+# --- Python & Environment ---
 
-pycache/
+__pycache__/
 *.py[cod]
 *$py.class
 *.so
@@ -29,7 +29,7 @@ share/python-wheels/
 *.egg
 MANIFEST
 
---- Virtual Environments (CRITICAL) ---
+# --- Virtual Environments (CRITICAL) ---
 
 .venv/
 env/
@@ -38,7 +38,7 @@ ENV/
 env.bak/
 venv.bak/
 
---- IDE & Editor Settings ---
+# --- IDE & Editor Settings ---
 
 .idea/
 .vscode/
@@ -46,7 +46,7 @@ venv.bak/
 .spyproject
 .ropeproject
 
---- Notebooks & Logs ---
+# --- Notebooks & Logs ---
 
 .ipynb_checkpoints
 *.log
@@ -54,12 +54,13 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
---- Streamlit/Local Config (Security) ---
+# --- Streamlit/Local Config (Security) ---
+# config.toml (the theme) is committed; secrets.toml (passwords, API keys) never is.
 
-.streamlit/
+.streamlit/secrets.toml
 .env
 
---- Testing & Documentation ---
+# --- Testing & Documentation ---
 
 htmlcov/
 .tox/
@@ -76,4 +77,3 @@ coverage.xml
 cover/
 docs/_build/
 /site
-.venv/

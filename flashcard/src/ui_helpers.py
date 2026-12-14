@@ -1,114 +1,120 @@
-import dis
+"""
+Streamlit rendering helpers used by main.py.
 
-import streamlit as st
+A note on safety: Streamlit only renders raw HTML when unsafe_allow_html=True
+is passed. Every place that does so here runs visitor text through
+safe_text(), and only renders images that match a strict data-URI pattern,
+so a visitor can't inject HTML or scripts through a card.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+
 import pandas as pd
-
-from typing import Callable
+import streamlit as st
 
 from src.constants import (
-    ID, 
-    N_CARDS_PER_ROW, 
-    QUESTION, 
-    ANSWER, 
-    TAGS, 
-    DATE_ADDED, 
-    NEXT_APPEARANCE
+    ANSWER, CARD_TYPE, IMAGE, N_CARDS_PER_ROW, NUMBER, QUESTION, SOURCE,
+    STYLE_PATH, TAGS,
+)
+
+# Accepts only base64 PNG/JPEG/WEBP data URIs: no external URLs and no stray quotes or markup.
+_DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+
+
+# =============================================================================
+# Styling
+# =============================================================================
+def apply_styles() -> None:
+    """Injects src/style.css. Base colors come from .streamlit/config.toml, not from here."""
+    if STYLE_PATH.is_file():
+        st.markdown(f"<style>{STYLE_PATH.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
+
+
+# =============================================================================
+# Safe HTML building blocks
+# =============================================================================
+def safe_text(text: str) -> str:
+    """Escapes HTML special characters and turns line breaks into <br>."""
+    return html.escape(str(text)).replace("\n", "<br>")
+
+
+def safe_image_html(data_uri: str, extra_style: str = "") -> str:
+    """Returns an <img> block for a valid image data URI, or "" for anything else."""
+    if not data_uri or not _DATA_URI_RE.match(data_uri):
+        return ""
+    return (
+        f'<div class="formula-image-container" style="{html.escape(extra_style)}">'
+        f'<img class="formula-image" src="{data_uri}" alt="Molecular structure" /></div>'
     )
 
-from src.data_loader import (
-    convert_df, 
-    get_due_flashcards, 
+
+# =============================================================================
+# Review card
+# =============================================================================
+def render_card_front(card: dict) -> None:
+    """Draws the question "speech bubble" (styled by .blockquote in style.css)."""
+    st.markdown(
+        f"""
+        <div class="blockquote-wrapper"><div class="blockquote">
+            <h1><span>{safe_text(card[QUESTION])}</span>{safe_image_html(card[IMAGE])}</h1>
+            <h4>&mdash; Question no. {int(card[NUMBER])}</h4>
+        </div></div>
+        """,
+        unsafe_allow_html=True,
     )
 
 
-# =======================================================================================
+def render_answer(card: dict) -> None:
+    """Draws the revealed answer panel."""
+    st.markdown(f'<div class="answer">{safe_text(card[ANSWER])}</div>', unsafe_allow_html=True)
 
 
-def view_flashcards(df: pd.DataFrame):
-    """Displays the interactive table of current cards."""
-    # If the DataFrame is empty, inform the user and return early
+# =============================================================================
+# Deck table & search results
+# =============================================================================
+def deck_for_display(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Table-friendly copy of the deck: tags joined into text, and the image data
+    swapped for a yes/blank flag (the raw data is huge and unreadable).
+    """
+    out = df[[NUMBER, QUESTION, ANSWER, CARD_TYPE, TAGS, SOURCE]].copy()
+    out[TAGS] = out[TAGS].map(", ".join)
+    out[IMAGE] = df[IMAGE].map(lambda v: "yes" if v else "")
+    return out
+
+
+def view_deck(df: pd.DataFrame) -> None:
+    """Shows the cards as a sortable table with a CSV download button."""
     if df.empty:
-        st.info("No flashcards found.")
+        st.info("No cards match the current filters.")
         return
-    # If the DataFrame is not empty, proceed to display it
-    if not df.empty:
-        display_df = df.copy()
+    display = deck_for_display(df)
+    st.dataframe(display, use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download these cards as CSV",
+        data=display.to_csv(index=False).encode("utf-8"),
+        file_name="pfas_flashcards_export.csv",
+        mime="text/csv",
+    )
 
-        # Format list tags cleanly for tabular view
-        display_df[TAGS] = display_df[TAGS].apply(
-            lambda x: ", ".join(x) if isinstance(x, list) else x
-        )
-    
-        if "Structure_Image" in display_df.columns:
-            display_df = display_df.drop(columns = ["Structure_Image"])
 
-        # Find the column regardless of case
-        image_col = next((c for c in display_df.columns if c.lower() == "structure image"), None)
-        if image_col:
-            display_df = display_df.drop(columns = [image_col])
-
-        st.dataframe(
-            display_df,
-            use_container_width = True,
-            column_order = [QUESTION, ANSWER, ID, DATE_ADDED, NEXT_APPEARANCE, TAGS],
-        )
-
-        st.download_button(
-            label = "Download Current Deck as CSV",
-            data = convert_df(df),
-            file_name = "pfas_flashcards_export.csv",
-            mime = "text/csv",
-        )
-
-    else:
-        st.info("No records are currently matching this selection.")
-
-def search(text_search: str, df: pd.DataFrame) -> Callable:
-    """Constructs dynamic visual UI panels for searching cards."""
-
-    def search_df():
-        if df.empty:
-            st.warning("No cards found to search.")
-            return
-
-        search_mask = df[QUESTION].str.contains(text_search, case = False, na = False) | df[
-            ANSWER
-        ].str.contains(text_search, case = False, na = False)
-        matching_rows = df[search_mask]
-
-        if matching_rows.empty:
-            st.info(f"No results match your search term '{text_search}'.")
-            return
-
-        for n_row, (_, row) in enumerate(matching_rows.iterrows()):
-            i = n_row % N_CARDS_PER_ROW
-            if i == 0:
-                st.write("---")
-                cols = st.columns(N_CARDS_PER_ROW, gap = "large")
-            with cols[i]:
-                st.caption(f"Question No. {int(row[ID])}")
-                st.markdown(f"**{row[QUESTION]}**")
-                
-                # Render Image if available in search results
-                if "Structure Image" in row and pd.notna(row["Structure Image"]) and str(row["Structure Image"]).strip() != "":
-                    st.markdown(
-                        f"""
-                        <div class = "formula-image-container">
-                            <img class = "formula-image" src = "{str(row["Structure Image"]).strip()}" alt = "Molecular Formula Structure" />
-                        </div>
-                        """,
-                        unsafe_allow_html = True
-                    )
-                with st.expander("Reveal System Answer"):
-                    st.markdown(f"*{row[ANSWER]}*")
-
-    return search_df
-
-def get_question(filtered_df: pd.DataFrame, force_all: bool = False):
-    """
-    Generator that yields cards in need of study.
-    If force_all is True, acts as 'Cram Mode' and yields cards regardless of date.
-    """
-    due_source = filtered_df if force_all else get_due_flashcards(filtered_df)
-    for i, row in due_source.iterrows():
-        yield i, row
+def show_search_results(results: pd.DataFrame) -> None:
+    """Lays search matches out in a grid N_CARDS_PER_ROW wide, each with a collapsible answer."""
+    st.caption(f"{len(results)} matching card(s)")
+    cols = None
+    for n, (_, row) in enumerate(results.iterrows()):
+        col_index = n % N_CARDS_PER_ROW
+        if col_index == 0:  # start a new row of columns
+            st.divider()
+            cols = st.columns(N_CARDS_PER_ROW, gap="large")
+        with cols[col_index]:
+            st.caption(f"Question no. {int(row[NUMBER])} · {row[CARD_TYPE] or 'Uncategorized'}")
+            st.markdown(f"**{safe_text(row[QUESTION])}**", unsafe_allow_html=True)
+            image = safe_image_html(row[IMAGE])
+            if image:
+                st.markdown(image, unsafe_allow_html=True)
+            with st.expander("Show answer"):
+                st.markdown(safe_text(row[ANSWER]), unsafe_allow_html=True)

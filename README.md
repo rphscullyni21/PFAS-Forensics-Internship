@@ -1,63 +1,72 @@
 # PFAS Forensics Internship - Flashcard Application
 
-An interactive learning and training tool built with Python and Streamlit designed to help researchers and interns master PFAS (Per- and polyfluoroalkyl substances) chemical structures, analytical methods (like EPA Method 1633), and environmental forensics concepts.
+An interactive study tool built with Python and Streamlit to help researchers, collaborators and interns learn PFAS (per- and polyfluoroalkyl substances) chemistry, EPA Method 1633A analytes and environmental-forensics concepts.
 
-## 🚀 Features
+## Features
 
-- **Interactive Flashcards**: Test your knowledge on chemical structures, compound shorthand names, and environmental toxicology.
-- **EPA 1633 Integration**: Learn and reinforce criteria directly extracted from the EPA 1633 draft database.
-- **Custom Styling**: Clean, modern interface designed specifically for clear visual learning.
+- **Spaced repetition**: rate each card Easy / Medium / Hard and it comes back when it's due. Cram mode lets you run through every card.
+- **Filters & search**: filter by card type (Class, Head group, Source, Fate, …) and tags; search across questions, answers and tags.
+- **Demo-safe editing**: visitors can add, edit and delete cards, but changes stay in their own browser session. The shared deck files are never modified.
+- **EPA 1633A deck**: cards are generated from the `Flashcard_Seeds` sheet of the EPA 1633A learning workbook, plus team-curated cards.
 
-## 📁 Repository Structure
+## Repository structure
 
 ```text
 flashcard/
-├── .streamlit/            # Streamlit configuration settings
+├── .streamlit/config.toml     # Theme colors (read automatically by Streamlit)
+├── app.py                     # Entry point: streamlit run app.py
+├── requirements.txt
+├── data/
+│   ├── EPA_1633A_PFAS_Learning_Database.xlsx   # Source workbook (Flashcard_Seeds sheet = cards)
+│   ├── curated_cards.csv      # Extra cards maintained by the team
+│   └── structures/            # Images referenced by curated_cards.csv (image_file column)
 ├── src/
-│   ├── assets/            # Graphic assets and background images
-│   ├── __init__.py        # Python package initialization
-│   ├── constants.py       # Configuration and constant values
-│   ├── data_loader.py     # Logic for parsing Excel/CSV databases
-│   ├── main.py            # Primary application entry point
-│   ├── style.css          # Custom interface styling
-│   └── ui_helpers.py      # Reusable UI components
-├── flashcards.csv         # Structured database of questions and answers
-└── EPA_1633A_PFAS_Learning_Database_v1.xlsx # Reference dataset
+│   ├── constants.py           # Paths, column names, visitor limits
+│   ├── deck.py                # Loads the shared, read-only deck
+│   ├── workspace.py           # Per-visitor sandbox: add/edit/delete + validation
+│   ├── progress.py            # Study-progress storage interface (session now, database later)
+│   ├── scheduler.py           # Spaced-repetition intervals
+│   ├── review.py              # Filtering, search and the review queue
+│   ├── ui_helpers.py          # Streamlit rendering helpers
+│   ├── main.py                # Streamlit page layout
+│   ├── style.css
+│   └── assets/                # Background image
+└── tests/                     # python -m pytest
 ```
 
-## 🛠️ Installation & Setup
+## Setup
 
-To run this application locally on your machine, follow these steps:
+From the `flashcard` folder:
 
-### 1. Navigate to the Flashcard Directory
-Open your terminal and ensure you are in the application subdirectory:
 ```bash
-cd flashcard
+python -m venv .venv
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+# Mac/Linux
+source .venv/bin/activate
+
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
-### 2. Activate Your Virtual Environment
-Activate your existing local `.venv` environment:
-* **Windows (PowerShell):**
-  ```powershell
-  .venv\Scripts\Activate.ps1
-  ```
-* **Mac/Linux:**
-  ```bash
-  source .venv/bin/activate
-  ```
+Always launch from the `flashcard` folder: Streamlit only picks up `.streamlit/config.toml` (the theme) from the folder you start it in.
 
-### 3. Install Dependencies
-If you have a `requirements.txt` file, install them via pip. Otherwise, make sure `streamlit`, `pandas`, and `openpyxl` (for Excel files) are installed:
-```bash
-pip install streamlit pandas openpyxl
-```
+Run the tests with `python -m pytest` (install `pytest` first).
 
-### 4. Run the Application
-Launch the Streamlit server directly from your local terminal:
-```bash
-streamlit run main.py
-```
+## How the code fits together
 
-## 📊 Data Sources
+- `deck.py` loads the shared deck once; the UI caches it and reloads it automatically when the workbook or `curated_cards.csv` changes.
+- Each visitor gets a `DeckWorkspace` (their edits), a `ProgressStore` (their schedule) and a `ReviewSession` (their place in the queue), all held in Streamlit's per-session state.
+- Everything except `main.py` and `ui_helpers.py` is plain Python with no Streamlit, so it's tested directly and can be reused by the PFAS Source Tracking (Flask) site.
+- To add user accounts later, implement a database-backed `ProgressStore` (see `progress.py`).
 
-- **EPA Method 1633**: Focuses on the analysis of target PFAS compounds in wastewater, surface water, groundwater, soil, biosolids, sediment, landfill leachate, and tissue samples.
+## Updating the deck
+
+- **Workbook cards:** edit the `Flashcard_Seeds` sheet. It needs `Prompt` and `Answer` columns; `Card Type` and `Tags` (comma-separated) are optional.
+- **Curated cards:** add a row to `data/curated_cards.csv` (`question, answer, card_type, tags, image_file`). Put any image in `data/structures/` and give its file name in `image_file`.
+
+Each card's ID comes from its question text, so reordering rows doesn't affect anything. Changing a question's wording makes it a new card.
+
+## Data sources
+
+- **EPA Method 1633A** (December 2024): analysis of 40 target PFAS compounds in wastewater, surface water, groundwater, soil, biosolids, sediment, landfill leachate and tissue.

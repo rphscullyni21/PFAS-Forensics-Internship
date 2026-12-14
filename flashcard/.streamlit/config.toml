@@ -1,0 +1,8 @@
+# App-wide theme. Streamlit reads this automatically when you run `streamlit run app.py` from this folder.
+[theme]
+base = "dark"
+primaryColor = "#4FB3A9"              # calm teal: buttons, selected tab, toggles
+backgroundColor = "#0F1722"           # main page
+secondaryBackgroundColor = "#172230"  # sidebar, inputs, expanders
+textColor = "#E6EDF3"                 # near-white body text
+font = "sans serif"
