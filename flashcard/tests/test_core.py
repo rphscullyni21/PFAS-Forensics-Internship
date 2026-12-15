@@ -12,10 +12,10 @@ from datetime import datetime, timedelta
 import pytest
 from PIL import Image
 
-from src.constants import ID, IMAGE, MAX_VISITOR_CARDS, NUMBER, QUESTION, STRUCTURES_DIR, TAGS
+from src.constants import COMPOUND, ID, IMAGE, MAX_VISITOR_CARDS, NUMBER, QUESTION, STRUCTURES_DIR, TAGS
 from src.deck import image_file_to_data_uri, load_base_deck, make_card_id, parse_tags
 from src.progress import InMemoryProgressStore
-from src.review import ReviewSession, build_queue, filter_cards, search_cards
+from src.review import ReviewSession, all_values, build_queue, filter_cards, search_cards
 from src.scheduler import EASY, HARD, MEDIUM, CardState, rate
 from src.workspace import REMOVE_IMAGE, DeckWorkspace, ValidationError, image_bytes_to_data_uri
 
@@ -90,16 +90,22 @@ def test_two_visitors_are_isolated(base):
 
 def test_validation(base):
     ws = DeckWorkspace(base=base)
+
     with pytest.raises(ValidationError):
         ws.add_card("", "answer")
+
     with pytest.raises(ValidationError):
         ws.add_card("q" * 1000, "answer")
+
     with pytest.raises(ValidationError):  # duplicate of a base card, case/space-insensitive
         ws.add_card("  " + base.iloc[0][QUESTION].upper(), "answer")
+
     with pytest.raises(ValidationError):
         ws.add_card("Q?", "A", image_bytes=b"not an image at all")
+
     with pytest.raises(ValidationError):
         ws.add_card("Q?", "A", tags=[f"t{i}" for i in range(20)])
+
     with pytest.raises(ValidationError):
         ws.delete_card("c-doesnotexist")
 
@@ -108,16 +114,20 @@ def test_image_rules():
     assert image_bytes_to_data_uri(png_bytes()).startswith("data:image/png;base64,")
     buf = io.BytesIO()
     Image.new("RGB", (10, 10)).save(buf, "GIF")
+
     with pytest.raises(ValidationError):
         image_bytes_to_data_uri(buf.getvalue())
+
     with pytest.raises(ValidationError):
         image_bytes_to_data_uri(b"\x89PNG" + b"0" * 2_000_000)
 
 
 def test_visitor_card_cap(base):
     ws = DeckWorkspace(base=base)
+
     for i in range(MAX_VISITOR_CARDS):
         ws.add_card(f"Question {i}?", "A")
+
     with pytest.raises(ValidationError):
         ws.add_card("One too many?", "A")
 
@@ -131,11 +141,14 @@ def test_edit_and_remove_image(base):
 
 # ---- filtering / search ----
 def test_filters_and_search(base):
-    assert len(filter_cards(base, card_types=["Class"])) == 40
-    pfsa = filter_cards(base, tags=["pfsa"])
-    assert len(pfsa) > 0 and all("pfsa" in t for t in pfsa[TAGS])
-    both = filter_cards(base, tags=["pfsa", "high"], match_all_tags=True)
-    assert all({"pfsa", "high"} <= set(t) for t in both[TAGS])
+    assert len(filter_cards(base, {"card_type": ["Class"]})) == 40
+    high = filter_cards(base, {"afff_relevance": ["High"]})
+    assert len(high) == 16 and set(high[COMPOUND]) == {"PFHxS", "PFHpS", "PFOS", "6:2FTS"}
+    combo = filter_cards(base, {"card_type": ["Source"], "afff_relevance": ["High"]})
+    assert len(combo) == 4
+    assert len(filter_cards(base, tags=["afff"])) == 1            # the curated PFOA card
+    both = filter_cards(base, tags=["pfas", "afff"], match_all_tags=True)
+    assert all({"pfas", "afff"} <= set(t) for t in both[TAGS])
     assert len(search_cards(base, "afff")) > 0
     assert len(search_cards(base, "(((")) == 0       # not treated as a regex, no crash
 
@@ -164,9 +177,11 @@ def test_filter_change_never_breaks_navigation(base):
     """The original app crashed here: a saved position pointed at a card outside the new filter."""
     progress, review = InMemoryProgressStore(), ReviewSession()
     review.sync(base, progress, cram=True, now=NOW)
+
     for _ in range(150):
         review.next()
-    narrow = filter_cards(base, card_types=["Class"])
+
+    narrow = filter_cards(base, {"card_type": ["Class"]})
     review.sync(narrow, progress, cram=True, now=NOW)
     assert review.current_id() in set(narrow[ID])
     empty = filter_cards(base, tags=["no-such-tag"])
@@ -198,6 +213,44 @@ def test_session_image_budget(base, monkeypatch):
     img = png_bytes()            # ~80 bytes
     big = png_bytes((300, 300))  # over the patched 2 KB budget once combined
     ws.add_card("First image?", "A", image_bytes=img)
+
     with pytest.raises(ValidationError):
         for i in range(30):
             ws.add_card(f"Image {i}?", "A", image_bytes=big)
+
+
+# ---- compound properties ----
+def test_every_workbook_card_has_a_compound(base):
+    assert (base[COMPOUND] != "").all()
+    assert base.groupby(COMPOUND).size().min() == 4
+    pfos = base[base[COMPOUND] == "PFOS"].iloc[0]
+    assert pfos["pfas_class"] == "Perfluoroalkyl sulfonic acids"
+    assert pfos["afff_relevance"] == "High" and pfos["difficulty"] == "Core"
+
+
+def test_whole_word_compound_matching():
+    from src.deck import find_compound
+    names = {"PFOS", "PFOSA", "6:2FTS"}
+    assert find_compound("What head group does PFOSA have?", names) == "PFOSA"
+    assert find_compound("Is PFOS terminal?", names) == "PFOS"
+    assert find_compound("What source pattern is suggested by 6:2FTS?", names) == "6:2FTS"
+    assert find_compound("A question about nothing?", names) == ""
+
+
+def test_redundant_tags_removed(base):
+    workbook = base[base["source"] == "workbook"]
+    assert all(t == [] for t in workbook[TAGS])
+
+
+def test_filter_value_order(base):
+    assert all_values(base, "afff_relevance") == ["Low", "Low to Moderate", "Moderate", "High"]
+    assert all_values(base, "difficulty") == ["Core", "Intermediate", "Advanced"]
+    assert all_values(base, COMPOUND, deck_order=True)[:3] == ["PFBA", "PFPeA", "PFHxA"]
+
+
+def test_visitor_cards_have_blank_properties(base):
+    ws = DeckWorkspace(base=base)
+    cid = ws.add_card("Visitor question?", "A")
+    card = ws.get(cid)
+    assert card[COMPOUND] == "" and card["afff_relevance"] == ""
+    assert len(filter_cards(ws.cards(), {"afff_relevance": ["High"]})) == 16

@@ -5,7 +5,7 @@ An interactive study tool built with Python and Streamlit to help researchers, c
 ## Features
 
 - **Spaced repetition**: rate each card Easy / Medium / Hard and it comes back when it's due. Cram mode lets you run through every card.
-- **Filters & search**: filter by card type (Class, Head group, Source, Fate, …) and tags; search across questions, answers and tags.
+- **Filters & search**: filter by card type, compound, PFAS class, AFFF relevance and difficulty; search across questions, answers, compounds and tags.
 - **Demo-safe editing**: visitors can add, edit and delete cards, but changes stay in their own browser session. The shared deck files are never modified.
 - **EPA 1633A deck**: cards are generated from the `Flashcard_Seeds` sheet of the EPA 1633A learning workbook, plus team-curated cards.
 
@@ -63,7 +63,8 @@ Run the tests with `python -m pytest` (install `pytest` first).
 ## Updating the deck
 
 - **Workbook cards:** edit the `Flashcard_Seeds` sheet. It needs `Prompt` and `Answer` columns; `Card Type` and `Tags` (comma-separated) are optional.
-- **Curated cards:** add a row to `data/curated_cards.csv` (`question, answer, card_type, tags, image_file`). Put any image in `data/structures/` and give its file name in `image_file`.
+- **Compound properties:** the `1633_Master` sheet (one row per compound, keyed by `Abbreviation`). Each card is matched to the compound named in its question, and the compound's properties become filters. To add a filter (e.g. Relative Mobility), add one line to `PROPERTY_FILTERS` in `src/constants.py`.
+- **Curated cards:** add a row to `data/curated_cards.csv` (`question, answer, card_type, compound, tags, image_file`). `compound` is optional if the question names the compound. Put any image in `data/structures/` and give its file name in `image_file`.
 
 Each card's ID comes from its question text, so reordering rows doesn't affect anything. Changing a question's wording makes it a new card.
 

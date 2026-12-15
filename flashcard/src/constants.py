@@ -19,6 +19,8 @@ DATA_DIR = APP_DIR / "data"
 
 WORKBOOK_PATH = DATA_DIR / "EPA_1633A_PFAS_Learning_Database.xlsx"
 WORKBOOK_SHEET = "Flashcard_Seeds"                 # the sheet that holds one card per row
+MASTER_SHEET = "1633_Master"                       # one row per compound with its properties
+MASTER_KEY_COLUMN = "Abbreviation"                 # how cards are matched to compounds
 CURATED_CARDS_PATH = DATA_DIR / "curated_cards.csv"
 STRUCTURES_DIR = DATA_DIR / "structures"           # images named in curated_cards.csv
 STYLE_PATH = SRC_DIR / "style.css"
@@ -35,8 +37,30 @@ CARD_TYPE = "card_type"    # e.g. Class, Head group, Source, Fate
 TAGS = "tags"              # list[str] in memory; comma-separated in files
 IMAGE = "image"            # data URI ("data:image/png;base64,...") or "" for no image
 SOURCE = "source"          # where the card came from: "workbook", "curated" or "visitor"
+COMPOUND = "compound"      # abbreviation from 1633_Master (e.g. "PFOS"), or "" if none
 
-CARD_COLUMNS = [ID, NUMBER, QUESTION, ANSWER, CARD_TYPE, TAGS, IMAGE, SOURCE]
+# Compound properties copied onto each card from the 1633_Master sheet and
+# offered as sidebar filters. To add a filter, add one line here:
+#     card column name: (1633_Master header, sidebar label)
+PROPERTY_FILTERS = {
+    "pfas_class": ("PFAS Class", "PFAS class"),
+    "afff_relevance": ("AFFF Relevance", "AFFF relevance"),
+    "difficulty": ("Difficulty", "Difficulty"),
+}
+
+# Display order for filter values that have a natural order (others sort A-Z).
+FILTER_VALUE_ORDER = {
+    "afff_relevance": ["Low", "Low to Moderate", "Moderate", "High"],
+    "difficulty": ["Core", "Intermediate", "Advanced"],
+}
+
+CARD_COLUMNS = [ID, NUMBER, QUESTION, ANSWER, CARD_TYPE, COMPOUND, *PROPERTY_FILTERS,
+                TAGS, IMAGE, SOURCE]
+
+# Workbook tags that carry no information (every 1633 card has it). Tags that
+# just repeat a compound property (e.g. "pfca", "high") are also dropped
+# automatically, since those are now their own filters.
+REDUNDANT_TAGS = {"1633"}
 
 # Workbook headers accepted for each card column (matched case-insensitively),
 # so small header renames in the spreadsheet don't break loading.

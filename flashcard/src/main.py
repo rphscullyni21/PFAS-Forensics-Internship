@@ -25,12 +25,13 @@ import pandas as pd
 import streamlit as st
 
 from src.constants import (
-    ANSWER, DEFAULT_TAGS, ID, IMAGE, MAX_ANSWER_CHARS, MAX_QUESTION_CHARS,
-    MAX_SEARCH_CHARS, MAX_VISITOR_CARDS, NUMBER, QUESTION, TAGS,
+    ANSWER, CARD_TYPE, COMPOUND, DEFAULT_TAGS, ID, IMAGE, MAX_ANSWER_CHARS,
+    MAX_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_VISITOR_CARDS, NUMBER,
+    PROPERTY_FILTERS, QUESTION, TAGS,
 )
 from src.deck import DeckLoadError, deck_files_version, load_base_deck
 from src.progress import InMemoryProgressStore
-from src.review import ReviewSession, all_card_types, all_tags, filter_cards, search_cards
+from src.review import ReviewSession, all_tags, all_values, filter_cards, search_cards
 from src.scheduler import EASY, HARD, MEDIUM
 from src.ui_helpers import (
     apply_styles, render_answer, render_card_front, safe_image_html,
@@ -99,6 +100,7 @@ def on_nav(direction: str) -> None:
         st.session_state.review.back()
     else:
         st.session_state.review.next()
+
     st.session_state.revealed_id = None
 
 
@@ -124,8 +126,12 @@ def on_restore_deck() -> None:
 # =============================================================================
 # Page sections
 # =============================================================================
-def sidebar(deck: pd.DataFrame) -> tuple[bool, list, list, bool]:
-    """Draws the study controls and filters. Returns (cram, card_types, tags, match_all_tags)."""
+def sidebar(deck: pd.DataFrame) -> tuple[bool, dict, list, bool]:
+    """
+    Draws the study controls and filters.
+    Returns (cram, filters, tags, match_all_tags), where filters maps a card
+    column to its selected values (see review.filter_cards).
+    """
     with st.sidebar:
         st.markdown("### 🧬 Study controls")
         mode = st.radio(
@@ -134,15 +140,34 @@ def sidebar(deck: pd.DataFrame) -> tuple[bool, list, list, bool]:
         )
         st.markdown("---")
         st.markdown("### 🎛️ Filters")
-        types = st.multiselect("Card type", all_card_types(deck))
-        tags = st.multiselect("Tags", all_tags(deck))
-        match_all = st.toggle("Card must have all selected tags", value=False, disabled=len(tags) < 2)
+        filters = {
+            CARD_TYPE: st.multiselect("Card type", all_values(deck, CARD_TYPE)),
+            COMPOUND: st.multiselect("Compound", all_values(deck, COMPOUND, deck_order=True)),
+        }
+
+        # One dropdown per compound property defined in constants.PROPERTY_FILTERS.
+        for column, (_header, label) in PROPERTY_FILTERS.items():
+            options = all_values(deck, column)
+
+            if options:
+                filters[column] = st.multiselect(label, options)
+
+        tags, match_all = [], False
+        tag_choices = all_tags(deck)
+
+        if tag_choices:  # only shown once there are tags beyond the compound properties
+            tags = st.multiselect("Tags", tag_choices)
+            match_all = st.toggle("Card must have all selected tags", value=False, disabled=len(tags) < 2)
+
         st.markdown("---")
         st.button("🔄 Reset my progress", use_container_width=True, on_click=on_reset_progress)
+
         if st.session_state.workspace.is_modified():
             st.button("↩️ Restore original deck", use_container_width=True, on_click=on_restore_deck)
+
         st.caption("Your edits and progress are private to this browser session and reset when you leave.")
-    return mode == CRAM_LABEL, types, tags, match_all
+
+    return mode == CRAM_LABEL, filters, tags, match_all
 
 
 def review_tab(filtered: pd.DataFrame, cram: bool) -> None:
@@ -152,9 +177,11 @@ def review_tab(filtered: pd.DataFrame, cram: bool) -> None:
     """
     review: ReviewSession = st.session_state.review
     card_id = review.current_id()
+
     if filtered.empty:
         st.info("No cards match the current filters.")
         return
+
     if card_id is None:
         st.success("🎉 You're all caught up. No cards in this selection are due. "
                    "Switch to cram mode to keep practicing.")
@@ -176,6 +203,7 @@ def review_tab(filtered: pd.DataFrame, cram: bool) -> None:
 
     render_answer(card)
     st.markdown("**How well did you know it?**")
+
     for col, label, rating in zip(st.columns(3, gap="large"),
                                   ("Easy", "Medium", "Hard"), (EASY, MEDIUM, HARD)):
         col.button(label, key=f"rate_{rating}", on_click=on_rate, args=(rating, cram),
@@ -190,6 +218,7 @@ def tag_options(deck: pd.DataFrame) -> list[str]:
 def add_tab(deck: pd.DataFrame) -> None:
     """Form for adding a card to the visitor's session deck. Validation errors appear under the form."""
     st.caption(f"Cards you add stay in your session only (up to {MAX_VISITOR_CARDS}).")
+
     with st.form("add_card", clear_on_submit=True):
         question = st.text_input("Question", max_chars=MAX_QUESTION_CHARS)
         answer = st.text_area("Answer", max_chars=MAX_ANSWER_CHARS)
@@ -205,6 +234,7 @@ def add_tab(deck: pd.DataFrame) -> None:
         except ValidationError as e:
             st.error(str(e))
             return
+
         flash("Card added to your deck.")
         st.rerun()
 
@@ -212,6 +242,7 @@ def add_tab(deck: pd.DataFrame) -> None:
 def manage_tab(deck: pd.DataFrame) -> None:
     """Pick any card, then edit it or delete it (deleting requires a confirmation tick)."""
     ws: DeckWorkspace = st.session_state.workspace
+
     if deck.empty:
         st.info("Your deck is empty. Use “Restore original deck” in the sidebar.")
         return
@@ -227,9 +258,11 @@ def manage_tab(deck: pd.DataFrame) -> None:
         tags = st.multiselect("Tags", tag_options(deck), default=card[TAGS])
         new_image = st.file_uploader("Replace structure image (optional)", type=IMAGE_UPLOAD_TYPES)
         remove_image = False
+
         if card[IMAGE]:
             st.markdown(safe_image_html(card[IMAGE], "max-width:150px"), unsafe_allow_html=True)
             remove_image = st.checkbox("Remove the current image")
+
         saved = st.form_submit_button("Save changes")
 
     if saved:
@@ -237,6 +270,7 @@ def manage_tab(deck: pd.DataFrame) -> None:
             image_arg = new_image.getvalue()
         else:
             image_arg = REMOVE_IMAGE if remove_image else KEEP_IMAGE
+
         try:
             ws.edit_card(card_id, question, answer, tags, image=image_arg)
         except ValidationError as e:
@@ -247,6 +281,7 @@ def manage_tab(deck: pd.DataFrame) -> None:
 
     st.markdown("---")
     confirm = st.checkbox("I want to delete this card", key=f"confirm_{card_id}")
+
     if st.button("🗑️ Delete card", disabled=not confirm, use_container_width=True):
         ws.delete_card(card_id)
         st.session_state.progress.forget([card_id])
@@ -259,6 +294,7 @@ def search_tab(filtered: pd.DataFrame) -> None:
     """Search box over the currently filtered cards."""
     text = st.text_input("Search questions, answers and tags (e.g. AFFF, precursor, ECF)",
                          max_chars=MAX_SEARCH_CHARS)
+
     if text.strip():
         show_search_results(search_cards(filtered, text))
 
@@ -282,8 +318,8 @@ def run() -> None:
     now = datetime.now()
 
     deck = st.session_state.workspace.cards()
-    cram, types, tags, match_all = sidebar(deck)
-    filtered = filter_cards(deck, types, tags, match_all)
+    cram, filters, tags, match_all = sidebar(deck)
+    filtered = filter_cards(deck, filters, tags, match_all)
     st.session_state.review.sync(filtered, progress, cram, now)
 
     st.subheader("PFAS Forensics Flashcards")
@@ -292,13 +328,18 @@ def run() -> None:
     m2.metric("Due now", sum(progress.get(cid).is_due(now) for cid in filtered[ID]))
 
     review, add, manage, search, table = st.tabs(["🎯 Review", "➕ Add", "✏️ Manage", "🔍 Search", "📊 Deck"])
+
     with review:
         review_tab(filtered, cram)
+
     with add:
         add_tab(deck)
+
     with manage:
         manage_tab(deck)
+
     with search:
         search_tab(filtered)
+
     with table:
         view_deck(filtered)

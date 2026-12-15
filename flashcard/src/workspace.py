@@ -54,22 +54,29 @@ def validate_text(question: str, answer: str) -> tuple[str, str]:
     """Trims both fields, requires both, enforces length limits. Returns the cleaned pair."""
     question = (question or "").strip()
     answer = (answer or "").strip()
+
     if not question or not answer:
         raise ValidationError("Please fill in both the question and the answer.")
+
     if len(question) > MAX_QUESTION_CHARS:
         raise ValidationError(f"Questions are limited to {MAX_QUESTION_CHARS} characters.")
+
     if len(answer) > MAX_ANSWER_CHARS:
         raise ValidationError(f"Answers are limited to {MAX_ANSWER_CHARS} characters.")
+
     return question, answer
 
 
 def validate_tags(tags) -> list[str]:
     """Cleans tags and enforces count/length limits. An empty selection becomes ["other"]."""
     tags = parse_tags(tags)
+
     if len(tags) > MAX_TAGS_PER_CARD:
         raise ValidationError(f"Use at most {MAX_TAGS_PER_CARD} tags per card.")
+
     if any(len(t) > MAX_TAG_CHARS for t in tags):
         raise ValidationError(f"Tags are limited to {MAX_TAG_CHARS} characters each.")
+
     return tags or ["other"]
 
 
@@ -83,18 +90,23 @@ def image_bytes_to_data_uri(data: bytes) -> str:
     """
     if not data:
         raise ValidationError("The uploaded image is empty.")
+
     if len(data) > MAX_IMAGE_BYTES:
         raise ValidationError(f"Images must be under {MAX_IMAGE_BYTES // 1_000_000} MB.")
+
     try:
         with Image.open(io.BytesIO(data)) as img:
             fmt, (width, height) = img.format, img.size
             img.verify()  # detects truncated/corrupt files without fully decoding them
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
         raise ValidationError("That file isn't a readable image.") from e
+
     if fmt not in ALLOWED_IMAGE_FORMATS:
         raise ValidationError("Images must be PNG, JPEG or WEBP.")
+
     if width * height > MAX_IMAGE_PIXELS:
         raise ValidationError("That image's dimensions are too large.")
+
     return f"data:{ALLOWED_IMAGE_FORMATS[fmt]};base64,{base64.b64encode(data).decode('ascii')}"
 
 
@@ -126,9 +138,11 @@ class DeckWorkspace:
         haven't deleted (with their edits applied), followed by cards they added.
         """
         records = self.base[~self.base[ID].isin(self.hidden)].to_dict("records")
+
         for rec in records:
             if rec[ID] in self.edits:
                 rec.update(self.edits[rec[ID]])
+
         records.extend(dict(card) for card in self.added.values())
         return pd.DataFrame(records, columns=CARD_COLUMNS)
 
@@ -136,8 +150,10 @@ class DeckWorkspace:
         """Returns one card as a dict. Raises ValidationError if it doesn't exist (or was deleted)."""
         deck = self.cards()
         match = deck[deck[ID] == card_id]
+
         if match.empty:
             raise ValidationError("That card no longer exists.")
+
         return match.iloc[0].to_dict()
 
     def is_modified(self) -> bool:
@@ -150,6 +166,7 @@ class DeckWorkspace:
         key = normalize_question(question)
         deck = self.cards()
         dupes = deck[(deck[QUESTION].map(normalize_question) == key) & (deck[ID] != ignore_id)]
+
         if not dupes.empty:
             raise ValidationError(f"Card #{int(dupes.iloc[0][NUMBER])} already asks that question.")
 
@@ -163,6 +180,7 @@ class DeckWorkspace:
         """Validates an upload and checks it fits in the visitor's total image budget."""
         if self._uploaded_image_bytes(exclude_id=card_id) + len(data) > MAX_SESSION_IMAGE_BYTES:
             raise ValidationError("Image limit reached for this session. Remove an image or restore the deck.")
+
         return image_bytes_to_data_uri(data)
 
     # ---- Changes (stored in the session only) ---------------------------------
@@ -171,10 +189,13 @@ class DeckWorkspace:
         """Validates and adds a new visitor card. Returns its ID ("v-..." for visitor cards)."""
         if len(self.added) >= MAX_VISITOR_CARDS:
             raise ValidationError(f"Demo limit reached: up to {MAX_VISITOR_CARDS} of your own cards per session.")
+
         question, answer = validate_text(question, answer)
         self._check_duplicate(question)
         card_id = f"v-{uuid.uuid4().hex[:10]}"
-        self.added[card_id] = {
+        # Start every column blank (visitor cards have no compound or compound properties).
+        self.added[card_id] = {col: "" for col in CARD_COLUMNS}
+        self.added[card_id].update({
             ID: card_id,
             NUMBER: self._next_number,
             QUESTION: question,
@@ -183,7 +204,7 @@ class DeckWorkspace:
             TAGS: validate_tags(tags),
             IMAGE: self._new_image_uri(image_bytes) if image_bytes else "",
             SOURCE: "visitor",
-        }
+        })
         self._next_number += 1
         return card_id
 
@@ -200,6 +221,7 @@ class DeckWorkspace:
         question, answer = validate_text(question, answer)
         self._check_duplicate(question, ignore_id=card_id)
         changes = {QUESTION: question, ANSWER: answer, TAGS: validate_tags(tags)}
+
         if image is REMOVE_IMAGE:
             changes[IMAGE] = ""
         elif image is not KEEP_IMAGE:

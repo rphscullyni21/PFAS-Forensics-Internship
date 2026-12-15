@@ -1,2 +1,2 @@
-question,answer,card_type,tags,image_file
-Which chemical formula (also found in AFFF) does this represent?,Perfluoro - Octanoic Acid (PFOA).,Structure,"pfas,pfca,afff",pfoa.png
+question,answer,card_type,compound,tags,image_file
+Which chemical formula (also found in AFFF) does this represent?,Perfluoro - Octanoic Acid (PFOA).,Structure,PFOA,"pfas,pfca,afff",pfoa.png

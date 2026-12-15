@@ -55,6 +55,7 @@ def next_interval(current_days: float, rating: str) -> float:
         days = max(4.0, current_days * 2.5)
     else:
         raise ValueError(f"Unknown rating: {rating!r}")
+
     return min(days, MAX_INTERVAL_DAYS)
 
 
